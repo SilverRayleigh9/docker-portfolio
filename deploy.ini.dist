@@ -1,0 +1,13 @@
+git_remote_repo=
+git_local_repo=./tmp_deploy_repo
+git_branch=master
+rsyncignore_path=.rsyncignore
+rsyncinclude_path=.rsyncinclude_prod
+www_path=./www
+prod_ssh_host=
+prod_ssh_port=
+prod_ssh_user=
+prod_ssh_key=
+prod_project_path=
+file_owner=
+file_group=

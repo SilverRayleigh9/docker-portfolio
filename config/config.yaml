@@ -1,0 +1,14 @@
+http:
+  middlewares:
+    auth-basic:
+      basicAuth:
+        users:
+          - admin:***REMOVED***
+  routers:
+    traefik:
+      rule: Host(`proxy-monitor.{{ env "DOMAIN" }}`)
+      tls:
+        certResolver: myresolver
+      service: api@internal
+      middlewares:
+        - auth-basic
