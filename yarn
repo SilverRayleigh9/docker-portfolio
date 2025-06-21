@@ -3,7 +3,7 @@
 if [ -r ./.env ]; then
   source ./.env
 
-  docker exec -it ${DOCKER_NAMESPACE}-devtools-1 yarn "$@";
+  docker exec -it ${DOCKER_NAMESPACE}-devtools yarn "$@";
 
 else
   echo "---- Need ./.env properly configured for the project in order to work  ( cp ./.env.dist ./.env && nano ./.env )"

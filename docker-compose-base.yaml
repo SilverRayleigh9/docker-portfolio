@@ -1,0 +1,41 @@
+services:
+
+  nginx:
+    build:
+      context: docker/containers/nginx
+      args:
+        NGINX_VERSION: ${NGINX_VERSION}
+        USER_ID: ${USER_ID}
+        USER_GROUP_ID: ${USER_GROUP_ID}
+    env_file:
+      - .env
+    networks:
+      - app
+      - proxy_portfolio
+    volumes:
+      - ./www:/var/www/html
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}.rule=${TRAEFIK_FRONTEND_RULE}
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}.tls=true
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}.tls.certresolver=myresolver
+
+  traefik:
+    env_file:
+      - .env
+    image: traefik:3.0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./config:/etc/traefik
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - proxy_portfolio
+    container_name: traefik_${DOCKER_NAMESPACE}
+networks:
+  app:
+  proxy_portfolio:
+    driver: bridge
+    name: proxy_portfolio
