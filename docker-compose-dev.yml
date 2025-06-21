@@ -1,0 +1,10 @@
+version: "3.8"
+services:
+  devtools:
+    build:
+      context: docker/containers/devtools
+    container_name: ${DOCKER_NAMESPACE}-devtools
+    volumes:
+      - ./www:/var/www/html
+    networks:
+      - app

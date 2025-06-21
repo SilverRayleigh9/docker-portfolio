@@ -5,7 +5,7 @@ if [ -r ./.env ]; then
 
   docker compose \
     -f docker-compose-base.yml \
-    -f docker/docker-compose-"$ENVIRONMENT_EXECUTION".yml \
+    -f docker-compose-"$ENVIRONMENT_EXECUTION".yml \
     -p "$DOCKER_NAMESPACE" "$@"
 
 else
