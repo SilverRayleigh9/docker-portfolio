@@ -1,0 +1,6 @@
+.idea
+.env
+www
+/deploy.ini
+/tmp_deploy_repo
+config/ssl/acme.json
