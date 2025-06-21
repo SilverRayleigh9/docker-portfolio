@@ -3,7 +3,10 @@
 if [ -r ./.env ]; then
   source ./.env
 
-  docker compose -f docker-compose-base.yml -f docker-compose-"$ENVIRONMENT_EXECUTION".yml -p "$DOCKER_NAMESPACE" "$@"
+  docker compose \
+    -f docker/docker-compose-base.yml \
+    -f docker/docker-compose-"$ENVIRONMENT_EXECUTION".yml \
+    -p "$DOCKER_NAMESPACE" "$@"
 
 else
   echo "---- This script needs .env to work (copy it from .env.sample) ----"
