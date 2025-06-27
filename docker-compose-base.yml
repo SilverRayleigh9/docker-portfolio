@@ -1,4 +1,13 @@
 services:
+  php:
+    image: php:8.2-fpm
+    env_file:
+      - .env
+    volumes:
+      - ./www:/var/www/html
+    networks:
+      - app
+    container_name: php
   nginx:
     build:
       context: docker/containers/nginx
