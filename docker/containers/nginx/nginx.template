@@ -14,7 +14,7 @@ server {
     server_name ${VIRTUAL_HOST};
 
     # Serve files from the project root
-    root /var/www/html;
+    root /var/www/html/dist;
     index index.html;
 
     client_max_body_size 0;
