@@ -1,7 +1,7 @@
 providers:
   docker:
     endpoint: "unix:///var/run/docker.sock"
-    network: proxy_exostia
+    network: proxy_portfolio
     exposedByDefault: false
     watch: true
   file:
@@ -25,6 +25,6 @@ api:
 certificatesResolvers:
   myresolver:
     acme:
-      email: dev@exostia.com
+      email: dev@portfolio.com
       storage: /etc/traefik/ssl/acme.json
       tlsChallenge: {}
