@@ -1,221 +1,383 @@
 #!/bin/bash
 
-GREEN="\\033[1;32m"
-COLOR_OFF="\\033[0;39m"
-RED="\\033[1;31m"
-PINK="\\033[1;35m"
-BLUE="\\033[1;34m"
-WHITE="\\033[0;02m"
-GREY="\\033[1;08m"
-YELLOW="\\033[1;33m"
-CYAN="\\033[1;36m"
+# ==========================
+#  DEEPBIRD . Prod Manager
+# ==========================
 
-MEPMANAGER_DIRECTORY=$(readlink -e $(dirname $0));
+set -Eeuo pipefail
+IFS=$'\n\t'
 
-if [[ -f "deploy.ini" ]]; then
-
-    # extraction config pour deploy localement
-    GIT_REPO_LOCAL=$(sed -n -e 's/^\s*git_local_repo\s*=\s*//p' deploy.ini);
-    GIT_REPO_DISTANT=$(sed -n -e 's/^\s*git_remote_repo\s*=\s*//p' deploy.ini);
-    BRANCHE=$(sed -n -e 's/^\s*git_branch\s*=\s*//p' deploy.ini);
-    RSYNCIGNORE=$(sed -n -e 's/^\s*rsyncignore_path\s*=\s*//p' deploy.ini);
-    RSYNCINCLUDEPROD=$(sed -n -e 's/^\s*rsyncinclude_prod_path\s*=\s*//p' deploy.ini);
-    WWWFOLDER=$(sed -n -e 's/^\s*www_path\s*=\s*//p' deploy.ini);
-
-    # extraction config SSH pour deploy la version locale en prod
-    PROD_SSH_HOST=$(sed -n -e 's/^\s*prod_ssh_host\s*=\s*//p' deploy.ini);
-    PROD_SSH_PORT=$(sed -n -e 's/^\s*prod_ssh_port\s*=\s*//p' deploy.ini);
-    PROD_SSH_USER=$(sed -n -e 's/^\s*prod_ssh_user\s*=\s*//p' deploy.ini);
-    PROD_SSH_KEY=$(sed -n -e 's/^\s*prod_ssh_key\s*=\s*//p' deploy.ini);
-    PROD_PROJECT_PATH=$(sed -n -e 's/^\s*prod_project_path\s*=\s*//p' deploy.ini);
-    PROD_WWW_PATH="$PROD_PROJECT_PATH/www"
-
-    # test si les dossiers de travail pour déploiement existe et les fabrique si non
-    if [[ ! -d "$GIT_REPO_LOCAL" ]]; then
-        mkdir -p "$GIT_REPO_LOCAL"
-    fi
-    if [[ ! -d "$WWWFOLDER" ]]; then
-        mkdir -p "$WWWFOLDER"
-    fi
-
-    # on transforme les path en full path
-    GIT_REPO_LOCAL=$(readlink -e ${GIT_REPO_LOCAL});
-    WWWFOLDER=$(readlink -e ${WWWFOLDER});
-    RSYNCIGNORE="$GIT_REPO_LOCAL/$RSYNCIGNORE";
-    RSYNCINCLUDEPROD="$GIT_REPO_LOCAL/$RSYNCINCLUDEPROD";
-
-    function display_header {
-        echo -e "${GREEN}"
-
-        cat <<< '
-           ╔╦╗╔═╗╔═╗╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗╦═╗
-           ║║║║╣ ╠═╝║║║╠═╣║║║╠═╣║ ╦║╣ ╠╦╝
-           ╩ ╩╚═╝╩  ╩ ╩╩ ╩╝╚╝╩ ╩╚═╝╚═╝╩╚═
-        '
-
-        # affichage de la config extraite et utilisée pour l'utilisateur
-        echo "";
-        echo -e "${CYAN}" "      DEPOT : " "${YELLOW}" "$GIT_REPO_DISTANT" "${COLOR_OFF}";
-        echo -e "${CYAN}" "    BRANCHE : " "${YELLOW}" "$BRANCHE" "${COLOR_OFF}";
-        echo -e "${CYAN}" "  GIT LOCAL : " "${YELLOW}" "$GIT_REPO_LOCAL" "${COLOR_OFF}";
-        echo -e "${CYAN}" "        WWW : " "${YELLOW}" "$WWWFOLDER" "${COLOR_OFF}";
-        echo -e "${CYAN}" "RSYNCIGNORE : " "${YELLOW}" "${RSYNCIGNORE}" "${COLOR_OFF}";
-        echo -e "${COLOR_OFF}"
-    }
-
-    # test si les dossiers de travail pour déploiement existe et les fabrique si non
-    if [ ! -d "$GIT_REPO_LOCAL" ]; then
-        mkdir -p $GIT_REPO_LOCAL
-    fi
-    if [ ! -d "$WWWFOLDER" ]; then
-        mkdir -p $WWWFOLDER
-    fi
-
-
-    case $1 in
-      mep-prod)
-            display_header
-
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-            echo -e "${RED}" " PROD PROD PROD PROD PROD PROD " "${COLOR_OFF}";
-
-            echo
-            echo -e "${BLUE}"  "Appuyer sur entrée pour continuer, CTRL + C pour stopper" "${COLOR_OFF}";
-            read press_to_continue;
-
-            eval "$(ssh-agent -s)"
-            ssh-add ${PROD_SSH_KEY}
-
-            rsync -givrocn --chown=deploy:www-data --delete --progress -e "ssh -p $PROD_SSH_PORT -i $PROD_SSH_KEY" --include-from=$RSYNCINCLUDEPROD --exclude-from=$RSYNCIGNORE $WWWFOLDER/ $PROD_SSH_USER@$PROD_SSH_HOST:$PROD_WWW_PATH | grep '<\|\*' 2>/dev/null
-            echo
-            echo -e "${BLUE}"  "Lancer la MEP ? (ouijesuissur/non)" "${COLOR_OFF}";
-            read ok;
-            if [[ "$ok" = "ouijesuissur" ]]; then
-                echo
-                rsync -givroc --chown=deploy:www-data --delete --progress -e "ssh -p $PROD_SSH_PORT -i $PROD_SSH_KEY" --include-from=$RSYNCINCLUDEPROD --exclude-from=$RSYNCIGNORE $WWWFOLDER/ $PROD_SSH_USER@$PROD_SSH_HOST:$PROD_WWW_PATH | grep '<\|\*' 2>/dev/null
-                echo
-                echo
-                # On migre la base de donnée si il y a des changements
-                echo -e "${GREEN}"  "Mise à jour de la base de données" "${COLOR_OFF}";
-                ssh -t -p $PROD_SSH_PORT -i $PROD_SSH_KEY $PROD_SSH_USER@$PROD_SSH_HOST "cd $PROD_PROJECT_PATH && ./console doctrine:migrations:sync-metadata-storage"
-                ssh -t -p $PROD_SSH_PORT -i $PROD_SSH_KEY $PROD_SSH_USER@$PROD_SSH_HOST "cd $PROD_PROJECT_PATH && ./console doctrine:migrations:migrate --no-interaction"
-                echo
-                # dump des variables d'env
-                echo -e "${GREEN}"  "Dump des variables d'environnement" "${COLOR_OFF}";
-                ssh -t -p $PROD_SSH_PORT -i $PROD_SSH_KEY $PROD_SSH_USER@$PROD_SSH_HOST "cd $PROD_PROJECT_PATH && ./composer dump-env prod";
-                echo
-                # vidage du cache
-                ssh -t -p $PROD_SSH_PORT -i $PROD_SSH_KEY $PROD_SSH_USER@$PROD_SSH_HOST "cd $PROD_WWW_PATH && sudo chmod -R 777 var/cache/";
-                echo -e "${GREEN}"  "Vidage du cache SF" "${COLOR_OFF}";
-                ssh -t -p $PROD_SSH_PORT -i $PROD_SSH_KEY $PROD_SSH_USER@$PROD_SSH_HOST "cd $PROD_PROJECT_PATH && ./console cache:clear";
-
-                echo -e "${GREEN}"  "Fixing des permissions" "${COLOR_OFF}";
-                ssh -t -p $PROD_SSH_PORT -i $PROD_SSH_KEY $PROD_SSH_USER@$PROD_SSH_HOST "cd $PROD_WWW_PATH && sudo chmod -R 777 var/{cache,log}";
-                ssh -t -p $PROD_SSH_PORT -i $PROD_SSH_KEY $PROD_SSH_USER@$PROD_SSH_HOST "cd $PROD_WWW_PATH && chmod 775 public/media/";
-                echo -e "${GREEN}" "Permissions OK" "${COLOR_OFF}";
-
-            else
-                echo -e "${CYAN}" "Mep annulée!" "${COLOR_OFF}";
-            fi;
-        ;;
-      # case mep : on fait le déploiement en local
-      preprod)
-        if [[ -d "$GIT_REPO_LOCAL/.git" ]]; then
-            display_header
-
-            echo -e "${GREEN}"  "Mise à jour du dépot git de réference" "${COLOR_OFF}";
-
-            # mise à jour du repo local
-            # on se déplace dans le dossier du deploy_repo pour faire le pull
-            # on checkout la branche selectionnée
-            echo
-            cd "${GIT_REPO_LOCAL}" || exit
-            git fetch --all
-            git checkout origin/"$BRANCHE"
-            git pull --recurse-submodules origin "$BRANCHE"
-
-            # rsync de test
-            echo
-            echo -e "${GREEN}"  "Test de synchro des fichiers" "${COLOR_OFF}";
-            echo
-
-            RSYNC_COMMAND_LINE=" --delete --progress --no-o --no-g --no-p -O --exclude-from=$RSYNCIGNORE $GIT_REPO_LOCAL/ $WWWFOLDER";
-
-            # on remonte au dossier ou est stocké le mepmanager pour faire le rsync
-            cd "${MEPMANAGER_DIRECTORY}" || exit;
-            rsync -avin ${RSYNC_COMMAND_LINE}
-
-            # demande de confirmation pour l'utilisateur
-            echo
-            echo -e "${BLUE}"  "Lancer la MEP ? (ouijesuissur/non)" "${COLOR_OFF}";
-            read ok;
-            if [[ $ok = "ouijesuissur" ]]; then
-                # rsync REEL
-
-                rsync -avi ${RSYNC_COMMAND_LINE}
-
-                sudo chmod -R 777 ${WWWFOLDER}/var/cache/*
-                ./composer install --no-dev --optimize-autoloader
-                ./composer dump-autoload --optimize --no-dev --classmap-authoritative
-                ./composer dump-env preprod
-                ./yarn install
-                ./yarn encore production
-                ./console assets:install
-                ./console doctrine:migrations:sync-metadata-storage
-                ./console doctrine:migrations:migrate --no-interaction
-                ./console cache:clear
-
-                echo
-                echo "Fixing des permissions";
-                sudo chown -R www-data:www-data www/
-                sudo chmod -R 775 www/
-                sudo chmod -R 777 ${WWWFOLDER}/var/cache/
-                sudo chmod -R 777 ${WWWFOLDER}/var/log/
-                echo -e "${GREEN}" "Permissions OK" "${COLOR_OFF}";
-
-                echo
-                echo -e "${GREEN}" "Mep terminée" "${COLOR_OFF}";
-                echo
-            else
-                echo -e "${CYAN}" "Mep annulée!" "${COLOR_OFF}";
-            fi;
-
-        else
-            echo -e "${RED}" "[erreur] Le dépot Git de référence n'est pas initialisé (à faire avec la commande '$0 init') !" "${COLOR_OFF}";
-        fi
-
-        ;;
-      # initialise le dépot git pour les MEP
-      init)
-        display_header
-
-        if [[ -d "$GIT_REPO_LOCAL/.git" ]]; then
-            echo -e "${RED}" "[erreur] Le dossier $GIT_REPO_LOCAL existe déja!" "${COLOR_OFF}";
-        else
-            echo -e "${GREEN}" "Initialisation du repo git de référence !" "${COLOR_OFF}";
-            git clone --recursive ${GIT_REPO_DISTANT} ${GIT_REPO_LOCAL}
-        fi;
-
-        ;;
-      *)
-        display_header
-
-        echo "Commandes: $0 {preprod|mep-prod|init}"
-        exit
-        ;;
-    esac
-    echo
-    echo
+# ────────────────────────── Couleurs (tes codes)
+if [[ -t 1 ]]; then
+  PURPLE=$'\033[38;5;93m'; LIGHT_PURPLE=$'\033[38;5;177m'
+  GREEN=$'\033[1;32m'; RED=$'\033[1;31m'; YELLOW=$'\033[1;33m'
+  CYAN=$'\033[1;36m'; BLUE=$'\033[1;34m'; OFF=$'\033[0m'
 else
-    echo -e "${RED}" "[erreur] Le fichier de config deploy.ini n'existe pas!" "${COLOR_OFF}";
+  PURPLE=""; LIGHT_PURPLE=""; GREEN=""; RED=""; YELLOW=""; CYAN=""; BLUE=""; OFF=""
 fi
+
+# ────────────────────────── UI (ton header)
+term_cols(){ tput cols 2>/dev/null || echo 80; }
+center_block(){
+  local cols; cols=$(term_cols)
+  while IFS='' read -r line; do
+    local clean_line; clean_line="$(sed -E 's/\x1b\[[0-9;]*m//g' <<<"$line")"
+    local len=${#clean_line}; [[ $len -eq 0 ]] && { echo; continue; }
+    local pad=$(( (cols - len) / 2 )); (( pad < 0 )) && pad=0
+    printf "%*s%s\n" "$pad" "" "$line"
+  done
+}
+render_text() {
+  printf "%s" "${PURPLE}"
+  center_block <<'EOF'
+
+        $$$$$$$\                                $$\       $$\                 $$\
+        $$  __$$\                               $$ |      \__|                $$ |
+        $$ |  $$ | $$$$$$\   $$$$$$\   $$$$$$\  $$$$$$$\  $$\  $$$$$$\   $$$$$$$ |
+        $$ |  $$ |$$  __$$\ $$  __$$\ $$  __$$\ $$  __$$\ $$ |$$  __$$\ $$  __$$ |
+        $$ |  $$ |$$$$$$$$ |$$$$$$$$ |$$ /  $$ |$$ |  $$ |$$ |$$ |  \__|$$ /  $$ |
+        $$ |  $$ |$$   ____|$$   ____|$$ |  $$ |$$ |  $$ |$$ |$$ |      $$ |  $$ |
+        $$$$$$$  |\$$$$$$$\ \$$$$$$$\ $$$$$$$  |$$$$$$$  |$$ |$$ |      \$$$$$$$ |
+        \_______/  \_______| \_______|$$  ____/ \_______/ \__|\__|       \_______|
+                                      $$ |
+                                      $$ |
+                                      \__|
+EOF
+  printf "%s" "${OFF}"
+}
+print_header() {
+  render_text; echo
+  echo "${CYAN}  Dépôt distant :${OFF} ${LIGHT_PURPLE}${GIT_REMOTE}${OFF}"
+  echo "${CYAN}  Branche cible :${OFF} ${LIGHT_PURPLE}${GIT_BRANCH}${OFF}"
+  echo "${CYAN}  Repo local    :${OFF} ${LIGHT_PURPLE}${GIT_LOCAL}${OFF}"
+  echo "${CYAN}  Dossier WWW   :${OFF} ${LIGHT_PURPLE}${WWW_DIR}${OFF}"
+  [[ -n "${RSYNCIGNORE:-}" ]] && echo "${CYAN}  Fichier ignore:${OFF} ${LIGHT_PURPLE}${RSYNCIGNORE}${OFF}"
+  echo
+}
+
+# ────────────────────────── Helpers
+sanitize(){ printf '%s' "$1" | tr -d '\r' | tr -d '\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
+die(){ echo "${RED}[erreur] $*${OFF}" >&2; exit 1; }
+need(){ command -v "$1" >/dev/null 2>&1 || die "Binaire requis manquant : $1"; }
+confirm(){
+  local msg="${1:-Confirmer ?}"; [[ "${ASSUME_YES:-0}" == "1" ]] && return 0
+  read -r -p "${BLUE}${msg} (oui/non)${OFF} " ans
+  ans=$(echo "$ans" | tr '[:upper:]' '[:lower:]' | xargs)
+  [[ "$ans" == "oui" ]]
+}
+print_cmd(){  # joli echo de la commande rsync réellement exécutée
+  printf "%s" "${YELLOW}CMD:${OFF} "
+  printf "%q " "$@"
+  printf "\n"
+}
+
+# ────────────────────────── Options
+ASSUME_YES=0; DRY_RUN=0
+ACTION=""
+while (( $# )); do
+  case "$1" in
+    -y|--yes) ASSUME_YES=1 ;;
+    -n|--dry-run) DRY_RUN=1 ;;
+    -h|--help)
+      cat <<USAGE
+Usage:
+  $0 init
+  $0 preprod [-n|--dry-run] [-y|--yes]
+  $0 mep-prod [-n|--dry-run] [-y|--yes]
+USAGE
+      exit 0;;
+    init|preprod|mep-prod) ACTION="$1" ;;
+    *) die "Option/commande inconnue: $1" ;;
+  esac; shift
+done
+[[ -n "$ACTION" ]] || die "Commande requise (init|preprod|mep-prod)."
+
+# ────────────────────────── Config (lecture robuste via awk)
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd -P)"
+INI="$SCRIPT_DIR/deploy.ini"
+[[ -f "$INI" ]] || die "deploy.ini introuvable ($INI)."
+
+get_ini(){
+  local key="$1"
+  awk -v k="$key" -F'=' '
+    BEGIN{IGNORECASE=1}
+    $0 ~ /^[[:space:]]*#/ || $0 ~ /^[[:space:]]*$/ {next}
+    $1 ~ "^[[:space:]]*"k"[[:space:]]*$" {
+      val=$0; sub(/^[^=]*=/,"",val)
+      gsub(/^[[:space:]]+|[[:space:]]+$/,"",val)
+      print val; exit
+    }' "$INI"
+}
+
+# Variables crues
+GIT_LOCAL="$(sanitize "$(get_ini git_local_repo)")"
+GIT_REMOTE="$(sanitize "$(get_ini git_remote_repo)")"
+GIT_BRANCH="$(sanitize "$(get_ini git_branch)")"
+RSYNCIGNORE_REL="$(sanitize "$(get_ini rsyncignore_path)")"
+RSYNCINCLUDE_REL="$(sanitize "$(get_ini rsyncinclude_prod_path)")"
+WWW_DIR_REL="$(sanitize "$(get_ini www_path)")"
+
+PROD_HOST="$(sanitize "$(get_ini prod_ssh_host)")"
+PROD_PORT="$(sanitize "$(get_ini prod_ssh_port)")"; PROD_PORT="${PROD_PORT:-22}"
+PROD_USER="$(sanitize "$(get_ini prod_ssh_user)")"
+PROD_KEY="$(sanitize "$(get_ini prod_ssh_key)")"
+PROJ_PATH="$(sanitize "$(get_ini prod_project_path)")"
+REMOTE_CHOWN="$(sanitize "$(get_ini remote_chown)")"
+CONSOLE_BIN="$(sanitize "$(get_ini console_bin)")";   CONSOLE_BIN="${CONSOLE_BIN:-./console}"
+COMPOSER_BIN="$(sanitize "$(get_ini composer_bin)")"; COMPOSER_BIN="${COMPOSER_BIN:-./composer}"
+YARN_BIN="$(sanitize "$(get_ini yarn_bin)")";         YARN_BIN="${YARN_BIN:-./yarn}"
+BUILD_CMD="$(sanitize "$(get_ini build_cmd)")";       BUILD_CMD="${BUILD_CMD:-./yarn build}"
+PERM_DIRS="$(sanitize "$(get_ini permissions_dirs)")"; PERM_DIRS="${PERM_DIRS:-var/cache var/log}"
+PERM_MODE="$(sanitize "$(get_ini permissions_mode)")"; PERM_MODE="${PERM_MODE:-775}"
+
+# Expand ~ dans la clé SSH si présent (sinon ssh ne l’interprétera pas)
+if [[ -n "${PROD_KEY:-}" && "$PROD_KEY" == ~/* ]]; then
+  PROD_KEY="${HOME}/${PROD_KEY#~/}"
+fi
+
+# Dérivés
+WWW_DIR="$WWW_DIR_REL"
+PROD_WWW="$PROJ_PATH/www"
+
+# ────────────────────────── Dépendances
+need git; need rsync; need ssh; need realpath
+
+# ────────────────────────── Fonctions actions
+action_init(){
+  [[ -n "$GIT_REMOTE" ]] || die "'git_remote_repo' vide."
+  [[ "$GIT_REMOTE" =~ ^(git@|https?://).+\.git$ ]] || die "URL distante invalide: $GIT_REMOTE"
+
+  mkdir -p "$GIT_LOCAL" "$WWW_DIR"
+  GIT_LOCAL="$(realpath -m "$GIT_LOCAL")"
+  WWW_DIR="$(realpath -m "$WWW_DIR")"
+
+  print_header
+  [[ -d "$GIT_LOCAL/.git" ]] && die "Le dépôt $GIT_LOCAL existe déjà."
+
+  echo "${GREEN}Clonage du dépôt de référence…${OFF}"
+  git clone --recursive "$GIT_REMOTE" "$GIT_LOCAL"
+  echo "${GREEN}OK.${OFF}"
+}
+
+prepare_local_paths(){
+  [[ -d "$GIT_LOCAL" ]] || mkdir -p "$GIT_LOCAL"
+  [[ -d "$WWW_DIR"   ]] || mkdir -p "$WWW_DIR"
+  GIT_LOCAL="$(realpath -e "$GIT_LOCAL")" || die "Repo local introuvable (lance 'init')."
+  WWW_DIR="$(realpath -e "$WWW_DIR")"
+  RSYNCIGNORE="$GIT_LOCAL/$RSYNCIGNORE_REL"
+  RSYNCINCLUDE="$GIT_LOCAL/$RSYNCINCLUDE_REL"
+}
+
+git_update(){
+  echo "${GREEN}Mise à jour du dépôt de référence…${OFF}"
+  ( cd "$GIT_LOCAL"
+    git fetch --all --tags
+    if git rev-parse --verify "$GIT_BRANCH" >/dev/null 2>&1; then
+      git checkout "$GIT_BRANCH"
+      git pull --recurse-submodules origin "$GIT_BRANCH"
+    else
+      git checkout "origin/$GIT_BRANCH"
+    fi
+  )
+}
+
+# options rsync de base (SANS include/exclude ici : on les posera dans l’ordre voulu)
+rsync_base_opts(){
+  RS_OPTS=(-a -v --itemize-changes --delete --no-o --no-g -O)
+  [[ "$DRY_RUN" == "1" ]] && RS_OPTS+=(-n)
+}
+
+# filtres dans le bon ordre : include d’abord, exclude ensuite (sinon tout peut être exclu)
+rsync_filters(){
+  FILTERS=()
+  [[ -f "$RSYNCINCLUDE" ]] && FILTERS+=(--include-from="$RSYNCINCLUDE")
+  [[ -f "$RSYNCIGNORE"  ]] && FILTERS+=(--exclude-from="$RSYNCIGNORE")
+}
+
+app_build_local(){
+  echo
+  echo "${GREEN}Build applicatif (local)…${OFF}"
+  ( cd "$WWW_DIR"
+    if [[ -x "$COMPOSER_BIN" ]]; then "$COMPOSER_BIN" install --no-dev --optimize-autoloader; else composer install --no-dev --optimize-autoloader; fi
+    if [[ -x "$COMPOSER_BIN" ]]; then "$COMPOSER_BIN" dump-autoload --optimize --no-dev --classmap-authoritative; else composer dump-autoload --optimize --no-dev --classmap-authoritative; fi
+    if [[ -x "$COMPOSER_BIN" ]]; then "$COMPOSER_BIN" dump-env preprod; else composer dump-env preprod; fi
+    if [[ -x "$YARN_BIN" ]]; then "$YARN_BIN" install --frozen-lockfile; else yarn install --frozen-lockfile; fi
+    bash -lc "$BUILD_CMD"
+    "$CONSOLE_BIN" assets:install
+    "$CONSOLE_BIN" doctrine:migrations:sync-metadata-storage
+    "$CONSOLE_BIN" doctrine:migrations:migrate --no-interaction
+    "$CONSOLE_BIN" cache:clear
+  )
+}
+
+fix_perms_local(){
+  echo
+  echo "${GREEN}Permissions (local)…${OFF}"
+  sudo chown -R www-data:www-data "$WWW_DIR"
+  sudo chmod -R "$PERM_MODE" "$WWW_DIR"
+  for d in $PERM_DIRS; do
+    [[ -d "$WWW_DIR/$d" ]] && sudo chmod -R 775 "$WWW_DIR/$d"
+  done
+}
+
+action_preprod(){
+  prepare_local_paths
+  print_header
+  [[ -d "$GIT_LOCAL/.git" ]] || die "Repo de référence non initialisé (lance 'init')."
+
+  git_update
+
+  echo
+  local DRY_TXT=""
+  (( DRY_RUN )) && DRY_TXT="(dry-run)"
+  echo "${GREEN}RSYNC ${DRY_TXT} repo → www…${OFF}"
+
+  rsync_base_opts
+  rsync_filters
+  print_cmd rsync "${RS_OPTS[@]}" "${FILTERS[@]}" "$GIT_LOCAL/" "$WWW_DIR/"
+  rsync "${RS_OPTS[@]}" "${FILTERS[@]}" "$GIT_LOCAL/" "$WWW_DIR/"
+
+  ls -la "$WWW_DIR" >/dev/null || true
+
+  app_build_local
+  fix_perms_local
+  echo "${GREEN}Preprod terminée.${OFF}"
+}
+
+ssh_build_opts(){
+  SSH_OPTS=(-p "$PROD_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
+  [[ -n "$PROD_KEY" ]] && SSH_OPTS+=(-i "$PROD_KEY")
+}
+
+ssh_exec(){ ssh "${SSH_OPTS[@]}" "$PROD_USER@$PROD_HOST" "$@"; }
+
+post_sync_prod(){
+  echo
+  if ! confirm "Étapes post-sync (migrations/cache/permissions)"; then
+    echo "${YELLOW}Étapes post-sync sautées.${OFF}"; return 0
+  fi
+  echo "${GREEN}Mise à jour BDD (prod)…${OFF}"
+  ssh_exec "cd '$PROJ_PATH' && '$CONSOLE_BIN' doctrine:migrations:sync-metadata-storage"
+  ssh_exec "cd '$PROJ_PATH' && '$CONSOLE_BIN' doctrine:migrations:migrate --no-interaction"
+
+  echo "${GREEN}Dump env (prod)…${OFF}"
+  ssh_exec "cd '$PROJ_PATH' && '$COMPOSER_BIN' dump-env prod || composer dump-env prod"
+
+  echo "${GREEN}Vidage cache Symfony…${OFF}"
+  ssh_exec "cd '$PROJ_PATH' && '$CONSOLE_BIN' cache:clear"
+
+  echo "${GREEN}Permissions (prod)…${OFF}"
+  if [[ -n "${REMOTE_CHOWN:-}" ]]; then
+    ssh_exec "cd '$PROD_WWW' && sudo chown -R '$REMOTE_CHOWN' ."
+  fi
+  ssh_exec "cd '$PROD_WWW' && sudo chmod -R '$PERM_MODE' ."
+  for d in $PERM_DIRS; do
+    ssh_exec "cd '$PROD_WWW' && [[ -d '$d' ]] && sudo chmod -R 775 '$d'"
+  done
+  echo "${GREEN}MEP prod terminée.${OFF}"
+}
+
+action_mep_prod(){
+  prepare_local_paths
+  print_header
+
+  [[ -n "${PROD_HOST:-}" && -n "${PROD_USER:-}" && -n "${PROJ_PATH:-}" ]] \
+    || die "Config prod incomplète (host/user/prod_project_path)."
+
+  # Avertissement style collègue + pause
+  echo
+  for i in {1..2}; do echo "${RED} Mise en Prod ${OFF}"; done
+  echo
+  if (( ASSUME_YES )); then
+    :
+  else
+    echo "${BLUE}Appuyer sur Entrée pour continuer, CTRL+C pour annuler${OFF}"
+    read -r _
+  fi
+
+  # Agent SSH + clé (comme collègue)
+  if [[ -n "${PROD_KEY:-}" ]]; then
+    PROD_KEY="${PROD_KEY/#\~\//$HOME/}"
+    if [[ ! -r "$PROD_KEY" ]]; then
+      echo "${YELLOW}Clé introuvable: $PROD_KEY — on n'ajoute pas -i (ssh-agent/ssh_config feront le taf).${OFF}"
+      PROD_KEY=""
+    fi
+  fi
+
+  # Construire la commande SSH pour rsync (comme "-e 'ssh -p ... -i ...'")
+  local SSH_CMD="ssh -p ${PROD_PORT}"
+  [[ -n "${PROD_KEY:-}" ]] && SSH_CMD+=" -i ${PROD_KEY}"
+  SSH_CMD+=" -o StrictHostKeyChecking=accept-new"
+
+  # include/exclude à la manière du collègue
+  # (si ton .rsyncinclude_prod contient des lignes commençant par '+ ', on bascule en filter:merge)
+  local INCLUDE_OPT=()
+  if [[ -f "$RSYNCINCLUDE" ]]; then
+    if grep -qE '^[[:space:]]*\+' "$RSYNCINCLUDE"; then
+      INCLUDE_OPT=(--filter="merge $RSYNCINCLUDE")
+    else
+      INCLUDE_OPT=(--include-from="$RSYNCINCLUDE")
+    fi
+  fi
+  local EXCLUDE_OPT=()
+  [[ -f "$RSYNCIGNORE" ]] && EXCLUDE_OPT=(--exclude-from="$RSYNCIGNORE")
+
+  # chown comme chez le collègue (facultatif : nécessite droits côté serveur)
+  local CHOWN_OPT=()
+  [[ -n "${REMOTE_CHOWN:-}" ]] && CHOWN_OPT=(--chown="${REMOTE_CHOWN}")
+
+  # Prévisualisation (dry-run) style collègue : -givrocn + grep des changements
+  echo
+  echo "${GREEN}Prévisualisation (dry-run)…${OFF}"
+  rsync -givrocn --delete --progress -e "$SSH_CMD" \
+        "${CHOWN_OPT[@]}" "${INCLUDE_OPT[@]}" "${EXCLUDE_OPT[@]}" \
+        "$WWW_DIR/" "$PROD_USER@$PROD_HOST:$PROD_WWW/" | grep -E '<|\*' || true
+
+  # Confirmation (ou -y)
+  if confirm "Lancer la MEP ?"; then
+    echo
+    # Run réel (comme collègue) : -givroc (plus de -n) + grep des modifs
+    rsync -givroc --delete --progress -e "$SSH_CMD" \
+          "${CHOWN_OPT[@]}" "${INCLUDE_OPT[@]}" "${EXCLUDE_OPT[@]}" \
+          "$WWW_DIR/" "$PROD_USER@$PROD_HOST:$PROD_WWW/" | grep -E '<|\*' || true
+
+    echo
+    echo "${GREEN}Mise à jour de la base (Doctrine)…${OFF}"
+    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
+      "cd '$PROJ_PATH' && '$CONSOLE_BIN' doctrine:migrations:sync-metadata-storage"
+    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
+      "cd '$PROJ_PATH' && '$CONSOLE_BIN' doctrine:migrations:migrate --no-interaction"
+
+    echo
+    echo "${GREEN}Dump des variables d'environnement…${OFF}"
+    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
+      "cd '$PROJ_PATH' && '$COMPOSER_BIN' dump-env prod || composer dump-env prod"
+
+    echo
+    echo "${GREEN}Vidage du cache SF…${OFF}"
+    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
+      "cd '$PROD_WWW' && sudo chmod -R 777 var/cache/ || true"
+    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
+      "cd '$PROJ_PATH' && '$CONSOLE_BIN' cache:clear"
+
+    echo
+    echo "${GREEN}Fix permissions…${OFF}"
+    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
+      "cd '$PROD_WWW' && sudo chmod -R 777 var/{cache,log} || true"
+    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
+      "cd '$PROD_WWW' && [[ -d public/media ]] && chmod 775 public/media || true"
+
+    echo
+    echo "${GREEN}MEP prod terminée.${OFF}"
+  else
+    echo "${CYAN}MEP annulée.${OFF}"
+  fi
+}
+
+
+# ────────────────────────── Dispatcher
+case "$ACTION" in
+  init)     action_init ;;
+  preprod)  action_preprod ;;
+  mep-prod) action_mep_prod ;;
+esac
