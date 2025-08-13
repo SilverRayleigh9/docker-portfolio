@@ -7,3 +7,25 @@ services:
       - ./www:/var/www/html
     networks:
       - app
+
+  # New service for development with HMR
+  vite-dev:
+    build:
+      context: docker/containers/devtools
+    container_name: ${DOCKER_NAMESPACE}-vite-dev
+    command: yarn dev --host 0.0.0.0
+    volumes:
+      - ./www:/var/www/html
+    # Removed direct port exposure to ensure all traffic goes through Traefik
+    networks:
+      - app
+      - proxy_portfolio
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}-dev.rule=${TRAEFIK_FRONTEND_RULE}
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}-dev.tls=true
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}-dev.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}-dev.tls.certresolver=myresolver
+      # Set a higher priority than the nginx service to ensure this service handles requests
+      - traefik.http.routers.${TRAEFIK_PROJECT_NAME}-dev.priority=100
+      - traefik.http.services.${TRAEFIK_PROJECT_NAME}-dev.loadbalancer.server.port=5173
