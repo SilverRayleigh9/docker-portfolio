@@ -2,12 +2,13 @@
 
 # ==========================
 #  DEEPBIRD . Prod Manager
+#  (Option A - sans sudo distant)
 # ==========================
 
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-# ────────────────────────── Couleurs (tes codes)
+# ────────────────────────── Couleurs
 if [[ -t 1 ]]; then
   PURPLE=$'\033[38;5;93m'; LIGHT_PURPLE=$'\033[38;5;177m'
   GREEN=$'\033[1;32m'; RED=$'\033[1;31m'; YELLOW=$'\033[1;33m'
@@ -16,7 +17,7 @@ else
   PURPLE=""; LIGHT_PURPLE=""; GREEN=""; RED=""; YELLOW=""; CYAN=""; BLUE=""; OFF=""
 fi
 
-# ────────────────────────── UI (ton header)
+# ────────────────────────── UI
 term_cols(){ tput cols 2>/dev/null || echo 80; }
 center_block(){
   local cols; cols=$(term_cols)
@@ -65,25 +66,35 @@ confirm(){
   ans=$(echo "$ans" | tr '[:upper:]' '[:lower:]' | xargs)
   [[ "$ans" == "oui" ]]
 }
-print_cmd(){  # joli echo de la commande rsync réellement exécutée
-  printf "%s" "${YELLOW}CMD:${OFF} "
-  printf "%q " "$@"
-  printf "\n"
+print_cmd(){ printf "%s" "${YELLOW}CMD:${OFF} "; printf "%q " "$@"; printf "\n"; }
+dbg(){
+  [[ "${DEBUG_PS:-0}" == "1" ]] || return 0
+  local ts; ts="$(date +'%Y-%m-%d %H:%M:%S')"
+  echo "${LIGHT_PURPLE}[DBG ${ts}]${OFF} $*"
 }
 
-# ────────────────────────── Options
-ASSUME_YES=0; DRY_RUN=0
+# ────────────────────────── Options CLI
+ASSUME_YES=0; DRY_RUN=0; SKIP_PREVIEW=0
 ACTION=""
 while (( $# )); do
   case "$1" in
     -y|--yes) ASSUME_YES=1 ;;
     -n|--dry-run) DRY_RUN=1 ;;
+    --no-preview|--skip-preview) SKIP_PREVIEW=1 ;;
     -h|--help)
       cat <<USAGE
 Usage:
   $0 init
   $0 preprod [-n|--dry-run] [-y|--yes]
-  $0 mep-prod [-n|--dry-run] [-y|--yes]
+  $0 mep-prod [-n|--dry-run] [-y|--yes] [--no-preview]
+
+Flags:
+  -y, --yes           Répond "oui" automatiquement aux confirmations
+  -n, --dry-run       Active le dry-run global (sans écrire)
+      --no-preview    Saute la prévisualisation en MEP (dry-run initial)
+
+Env:
+  DEBUG_PS=1          Active le mode ultra verbeux (-vv) sur rsync
 USAGE
       exit 0;;
     init|preprod|mep-prod) ACTION="$1" ;;
@@ -92,7 +103,7 @@ USAGE
 done
 [[ -n "$ACTION" ]] || die "Commande requise (init|preprod|mep-prod)."
 
-# ────────────────────────── Config (lecture robuste via awk)
+# ────────────────────────── Config
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd -P)"
 INI="$SCRIPT_DIR/deploy.ini"
 [[ -f "$INI" ]] || die "deploy.ini introuvable ($INI)."
@@ -109,7 +120,7 @@ get_ini(){
     }' "$INI"
 }
 
-# Variables crues
+# Variables crues depuis INI
 GIT_LOCAL="$(sanitize "$(get_ini git_local_repo)")"
 GIT_REMOTE="$(sanitize "$(get_ini git_remote_repo)")"
 GIT_BRANCH="$(sanitize "$(get_ini git_branch)")"
@@ -122,15 +133,13 @@ PROD_PORT="$(sanitize "$(get_ini prod_ssh_port)")"; PROD_PORT="${PROD_PORT:-22}"
 PROD_USER="$(sanitize "$(get_ini prod_ssh_user)")"
 PROD_KEY="$(sanitize "$(get_ini prod_ssh_key)")"
 PROJ_PATH="$(sanitize "$(get_ini prod_project_path)")"
-REMOTE_CHOWN="$(sanitize "$(get_ini remote_chown)")"
-CONSOLE_BIN="$(sanitize "$(get_ini console_bin)")";   CONSOLE_BIN="${CONSOLE_BIN:-./console}"
-COMPOSER_BIN="$(sanitize "$(get_ini composer_bin)")"; COMPOSER_BIN="${COMPOSER_BIN:-./composer}"
-YARN_BIN="$(sanitize "$(get_ini yarn_bin)")";         YARN_BIN="${YARN_BIN:-./yarn}"
-BUILD_CMD="$(sanitize "$(get_ini build_cmd)")";       BUILD_CMD="${BUILD_CMD:-./yarn build}"
+REMOTE_CHOWN="$(sanitize "$(get_ini remote_chown)")"   # Laisser VIDE en Option A
+CONSOLE_BIN="$(sanitize "$(get_ini console_bin)")";   CONSOLE_BIN="${CONSOLE_BIN:-php bin/console}"
+COMPOSER_BIN="$(sanitize "$(get_ini composer_bin)")"; COMPOSER_BIN="${COMPOSER_BIN:-composer}"
 PERM_DIRS="$(sanitize "$(get_ini permissions_dirs)")"; PERM_DIRS="${PERM_DIRS:-var/cache var/log}"
 PERM_MODE="$(sanitize "$(get_ini permissions_mode)")"; PERM_MODE="${PERM_MODE:-775}"
 
-# Expand ~ dans la clé SSH si présent (sinon ssh ne l’interprétera pas)
+# Expand ~ dans la clé SSH si présent
 if [[ -n "${PROD_KEY:-}" && "$PROD_KEY" == ~/* ]]; then
   PROD_KEY="${HOME}/${PROD_KEY#~/}"
 fi
@@ -142,7 +151,7 @@ PROD_WWW="$PROJ_PATH/www"
 # ────────────────────────── Dépendances
 need git; need rsync; need ssh; need realpath
 
-# ────────────────────────── Fonctions actions
+# ────────────────────────── Actions
 action_init(){
   [[ -n "$GIT_REMOTE" ]] || die "'git_remote_repo' vide."
   [[ "$GIT_REMOTE" =~ ^(git@|https?://).+\.git$ ]] || die "URL distante invalide: $GIT_REMOTE"
@@ -181,43 +190,116 @@ git_update(){
   )
 }
 
-# options rsync de base (SANS include/exclude ici : on les posera dans l’ordre voulu)
 rsync_base_opts(){
-  RS_OPTS=(-a -v --itemize-changes --delete --no-o --no-g -O)
-  [[ "$DRY_RUN" == "1" ]] && RS_OPTS+=(-n)
+  RS_OPTS=(-a -v --itemize-changes --delete --no-o --no-g -O -s --stats)
+  if [[ "${DRY_RUN:-0}" == "1" ]]; then
+    RS_OPTS+=(-n)
+  fi
+  return 0
 }
 
-# filtres dans le bon ordre : include d’abord, exclude ensuite (sinon tout peut être exclu)
 rsync_filters(){
   FILTERS=()
   [[ -f "$RSYNCINCLUDE" ]] && FILTERS+=(--include-from="$RSYNCINCLUDE")
   [[ -f "$RSYNCIGNORE"  ]] && FILTERS+=(--exclude-from="$RSYNCIGNORE")
 }
 
-app_build_local(){
-  echo
-  echo "${GREEN}Build applicatif (local)…${OFF}"
-  ( cd "$WWW_DIR"
-    if [[ -x "$COMPOSER_BIN" ]]; then "$COMPOSER_BIN" install --no-dev --optimize-autoloader; else composer install --no-dev --optimize-autoloader; fi
-    if [[ -x "$COMPOSER_BIN" ]]; then "$COMPOSER_BIN" dump-autoload --optimize --no-dev --classmap-authoritative; else composer dump-autoload --optimize --no-dev --classmap-authoritative; fi
-    if [[ -x "$COMPOSER_BIN" ]]; then "$COMPOSER_BIN" dump-env preprod; else composer dump-env preprod; fi
-    if [[ -x "$YARN_BIN" ]]; then "$YARN_BIN" install --frozen-lockfile; else yarn install --frozen-lockfile; fi
-    bash -lc "$BUILD_CMD"
-    "$CONSOLE_BIN" assets:install
-    "$CONSOLE_BIN" doctrine:migrations:sync-metadata-storage
-    "$CONSOLE_BIN" doctrine:migrations:migrate --no-interaction
-    "$CONSOLE_BIN" cache:clear
-  )
-}
-
 fix_perms_local(){
   echo
   echo "${GREEN}Permissions (local)…${OFF}"
-  sudo chown -R www-data:www-data "$WWW_DIR"
-  sudo chmod -R "$PERM_MODE" "$WWW_DIR"
+  chmod -R "$PERM_MODE" "$WWW_DIR" || true
   for d in $PERM_DIRS; do
-    [[ -d "$WWW_DIR/$d" ]] && sudo chmod -R 775 "$WWW_DIR/$d"
+    [[ -d "$WWW_DIR/$d" ]] && chmod -R 775 "$WWW_DIR/$d" || true
   done
+}
+
+# Construit la commande SSH pour rsync/ssh (clé/port/opts inclus)
+build_ssh_cmd(){
+  local cmd="ssh -p ${PROD_PORT} -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  [[ -n "${PROD_KEY:-}" ]] && cmd+=" -i ${PROD_KEY}"
+  printf '%s' "$cmd"
+}
+
+# Exécute une commande SSH en s'assurant que l'IFS inclut l'espace
+ssh_exec(){
+  local __old_ifs="$IFS"
+  IFS=$' \t\n'
+  $(build_ssh_cmd) "$@"
+  local __rc=$?
+  IFS="$__old_ifs"
+  return $__rc
+}
+
+# Préflights côté VPS (Option A)
+preflight_remote(){
+  echo "${GREEN}Préflights SSH/Permissions…${OFF}"
+
+  # 1) Binaire rsync présent
+  ssh_exec "$PROD_USER@$PROD_HOST" "command -v rsync >/dev/null && echo OK" >/dev/null \
+    || die "rsync absent sur le VPS."
+
+  # 2) Droits d’écriture sur $PROD_WWW pour $PROD_USER
+  ssh_exec "$PROD_USER@$PROD_HOST" "mkdir -p '$PROD_WWW' && test -w '$PROD_WWW' && echo OK || echo NO" | grep -q OK \
+    || die "$PROD_WWW n'est pas inscriptible par ${PROD_USER}.
+Sur le VPS, exécute une fois :
+  sudo chown -R ${PROD_USER}:www-data '$PROD_WWW'
+  sudo find '$PROD_WWW' -type d -exec chmod 775 {} \;
+  sudo find '$PROD_WWW' -type f -exec chmod 664 {} \;"
+}
+
+post_sync_prod(){
+  echo
+  dbg 'post_sync_prod: start'
+  HAS_CONSOLE=$(ssh_exec "$PROD_USER@$PROD_HOST" "test -x '$PROJ_PATH/bin/console' && echo yes || echo no")
+  HAS_COMPOSER=$(ssh_exec "$PROD_USER@$PROD_HOST" "command -v $COMPOSER_BIN >/dev/null 2>&1 && echo yes || echo no")
+  dbg "capabilities: console=$HAS_CONSOLE, composer=$HAS_COMPOSER"
+
+  if [[ "$HAS_CONSOLE" != "yes" ]]; then
+    echo "${YELLOW}Aucun bin/console détecté dans $PROJ_PATH — étapes Symfony/BDD SKIPPÉES.${OFF}"
+  fi
+  if [[ "$HAS_COMPOSER" != "yes" || -z "${COMPOSER_BIN:-}" ]]; then
+    echo "${YELLOW}Composer indisponible ou non configuré — dump-env SKIPPÉ.${OFF}"
+  fi
+  if [[ "$HAS_CONSOLE" != "yes" && ("$HAS_COMPOSER" != "yes" || -z "${COMPOSER_BIN:-}") ]]; then
+    echo "${GREEN}Post-sync minimal : permissions uniquement.${OFF}"
+  fi
+
+  echo "${GREEN}Permissions (prod)…${OFF}"
+  dbg "permissions: start at $PROD_WWW"
+  if [[ -n "${REMOTE_CHOWN:-}" ]]; then
+    dbg "permissions: chown -R '$REMOTE_CHOWN' ."
+    ssh_exec "$PROD_USER@$PROD_HOST" "cd '$PROD_WWW' && chown -R '$REMOTE_CHOWN' ."
+  fi
+  dbg "permissions: chmod -R '$PERM_MODE' ."
+  ssh_exec "$PROD_USER@$PROD_HOST" "cd '$PROD_WWW' && chmod -R '$PERM_MODE' ."
+  for d in $PERM_DIRS; do
+    dbg "permissions: chmod -R 775 '$d'"
+    ssh_exec "$PROD_USER@$PROD_HOST" "cd '$PROD_WWW' && [[ -d '$d' ]] && chmod -R 775 '$d' || true"
+  done
+  dbg "permissions: done"
+
+  if [[ "$HAS_CONSOLE" == "yes" ]]; then
+    echo "${GREEN}Mise à jour BDD (prod)…${OFF}"
+    dbg "migrations: start"
+    ssh_exec "$PROD_USER@$PROD_HOST" "cd '$PROJ_PATH' && $CONSOLE_BIN doctrine:migrations:sync-metadata-storage"
+    ssh_exec "$PROD_USER@$PROD_HOST" "cd '$PROJ_PATH' && $CONSOLE_BIN doctrine:migrations:migrate --no-interaction"
+    dbg "migrations: done"
+
+    echo "${GREEN}Vidage cache Symfony…${OFF}"
+    dbg "cache: start"
+    ssh_exec "$PROD_USER@$PROD_HOST" "cd '$PROD_WWW' && chmod -R 777 var/cache/ || true"
+    ssh_exec "$PROD_USER@$PROD_HOST" "cd '$PROJ_PATH' && $CONSOLE_BIN cache:clear"
+    dbg "cache: done"
+  fi
+
+  if [[ "$HAS_COMPOSER" == "yes" && -n "${COMPOSER_BIN:-}" ]]; then
+    echo "${GREEN}Dump env (prod)…${OFF}"; dbg "composer dump-env: start"
+    ssh_exec "$PROD_USER@$PROD_HOST" "cd '$PROJ_PATH' && ($COMPOSER_BIN dump-env prod || true)" || true
+    dbg "composer dump-env: done"
+  fi
+
+  dbg 'post_sync_prod: end'
+  echo "${GREEN}Post-sync terminé.${OFF}"
 }
 
 action_preprod(){
@@ -228,53 +310,16 @@ action_preprod(){
   git_update
 
   echo
-  local DRY_TXT=""
-  (( DRY_RUN )) && DRY_TXT="(dry-run)"
+  local DRY_TXT=""; (( DRY_RUN )) && DRY_TXT="(dry-run)"
   echo "${GREEN}RSYNC ${DRY_TXT} repo → www…${OFF}"
 
   rsync_base_opts
   rsync_filters
-  print_cmd rsync "${RS_OPTS[@]}" "${FILTERS[@]}" "$GIT_LOCAL/" "$WWW_DIR/"
-  rsync "${RS_OPTS[@]}" "${FILTERS[@]}" "$GIT_LOCAL/" "$WWW_DIR/"
+  print_cmd rsync "${RS_OPTS[@]}" "${FILTERS[@]}" -- "$GIT_LOCAL/" "$WWW_DIR/"
+  rsync "${RS_OPTS[@]}" "${FILTERS[@]}" -- "$GIT_LOCAL/" "$WWW_DIR/"
 
-  ls -la "$WWW_DIR" >/dev/null || true
-
-  app_build_local
   fix_perms_local
   echo "${GREEN}Preprod terminée.${OFF}"
-}
-
-ssh_build_opts(){
-  SSH_OPTS=(-p "$PROD_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
-  [[ -n "$PROD_KEY" ]] && SSH_OPTS+=(-i "$PROD_KEY")
-}
-
-ssh_exec(){ ssh "${SSH_OPTS[@]}" "$PROD_USER@$PROD_HOST" "$@"; }
-
-post_sync_prod(){
-  echo
-  if ! confirm "Étapes post-sync (migrations/cache/permissions)"; then
-    echo "${YELLOW}Étapes post-sync sautées.${OFF}"; return 0
-  fi
-  echo "${GREEN}Mise à jour BDD (prod)…${OFF}"
-  ssh_exec "cd '$PROJ_PATH' && '$CONSOLE_BIN' doctrine:migrations:sync-metadata-storage"
-  ssh_exec "cd '$PROJ_PATH' && '$CONSOLE_BIN' doctrine:migrations:migrate --no-interaction"
-
-  echo "${GREEN}Dump env (prod)…${OFF}"
-  ssh_exec "cd '$PROJ_PATH' && '$COMPOSER_BIN' dump-env prod || composer dump-env prod"
-
-  echo "${GREEN}Vidage cache Symfony…${OFF}"
-  ssh_exec "cd '$PROJ_PATH' && '$CONSOLE_BIN' cache:clear"
-
-  echo "${GREEN}Permissions (prod)…${OFF}"
-  if [[ -n "${REMOTE_CHOWN:-}" ]]; then
-    ssh_exec "cd '$PROD_WWW' && sudo chown -R '$REMOTE_CHOWN' ."
-  fi
-  ssh_exec "cd '$PROD_WWW' && sudo chmod -R '$PERM_MODE' ."
-  for d in $PERM_DIRS; do
-    ssh_exec "cd '$PROD_WWW' && [[ -d '$d' ]] && sudo chmod -R 775 '$d'"
-  done
-  echo "${GREEN}MEP prod terminée.${OFF}"
 }
 
 action_mep_prod(){
@@ -284,96 +329,76 @@ action_mep_prod(){
   [[ -n "${PROD_HOST:-}" && -n "${PROD_USER:-}" && -n "${PROJ_PATH:-}" ]] \
     || die "Config prod incomplète (host/user/prod_project_path)."
 
-  # Avertissement style collègue + pause
   echo
-  for i in {1..2}; do echo "${RED} Mise en Prod ${OFF}"; done
+  for _ in {1..2}; do echo "${RED} Mise en Prod ${OFF}"; done
   echo
-  if (( ASSUME_YES )); then
-    :
-  else
-    echo "${BLUE}Appuyer sur Entrée pour continuer, CTRL+C pour annuler${OFF}"
-    read -r _
-  fi
+  (( ASSUME_YES )) || { echo "${BLUE}Appuyer sur Entrée pour continuer, CTRL+C pour annuler${OFF}"; read -r _; }
 
-  # Agent SSH + clé (comme collègue)
+  # Clé SSH présente ?
   if [[ -n "${PROD_KEY:-}" ]]; then
     PROD_KEY="${PROD_KEY/#\~\//$HOME/}"
     if [[ ! -r "$PROD_KEY" ]]; then
-      echo "${YELLOW}Clé introuvable: $PROD_KEY — on n'ajoute pas -i (ssh-agent/ssh_config feront le taf).${OFF}"
+      echo "${YELLOW}Clé introuvable: $PROD_KEY — on n'ajoute pas -i (ssh-agent/clé par défaut feront le taf).${OFF}"
       PROD_KEY=""
     fi
   fi
 
-  # Construire la commande SSH pour rsync (comme "-e 'ssh -p ... -i ...'")
-  local SSH_CMD="ssh -p ${PROD_PORT}"
-  [[ -n "${PROD_KEY:-}" ]] && SSH_CMD+=" -i ${PROD_KEY}"
-  SSH_CMD+=" -o StrictHostKeyChecking=accept-new"
+  local SSH_CMD; SSH_CMD="$(build_ssh_cmd)"
 
-  # include/exclude à la manière du collègue
-  # (si ton .rsyncinclude_prod contient des lignes commençant par '+ ', on bascule en filter:merge)
-  local INCLUDE_OPT=()
-  if [[ -f "$RSYNCINCLUDE" ]]; then
-    if grep -qE '^[[:space:]]*\+' "$RSYNCINCLUDE"; then
-      INCLUDE_OPT=(--filter="merge $RSYNCINCLUDE")
-    else
-      INCLUDE_OPT=(--include-from="$RSYNCINCLUDE")
-    fi
-  fi
-  local EXCLUDE_OPT=()
-  [[ -f "$RSYNCIGNORE" ]] && EXCLUDE_OPT=(--exclude-from="$RSYNCIGNORE")
+  # include/exclude
+  rsync_filters
 
-  # chown comme chez le collègue (facultatif : nécessite droits côté serveur)
+  # Option A stricte : PAS de sudo, PAS de --chown
   local CHOWN_OPT=()
-  [[ -n "${REMOTE_CHOWN:-}" ]] && CHOWN_OPT=(--chown="${REMOTE_CHOWN}")
+  local RSYNC_PATH_OPT=(--rsync-path='/usr/bin/rsync')
 
-  # Prévisualisation (dry-run) style collègue : -givrocn + grep des changements
-  echo
-  echo "${GREEN}Prévisualisation (dry-run)…${OFF}"
-  rsync -givrocn --delete --progress -e "$SSH_CMD" \
-        "${CHOWN_OPT[@]}" "${INCLUDE_OPT[@]}" "${EXCLUDE_OPT[@]}" \
-        "$WWW_DIR/" "$PROD_USER@$PROD_HOST:$PROD_WWW/" | grep -E '<|\*' || true
+  # Préflights VPS
+  preflight_remote
 
-  # Confirmation (ou -y)
+  # ── Dry-run (sauf si --no-preview)
+  if [[ "${SKIP_PREVIEW:-0}" != "1" ]]; then
+    echo
+    echo "${GREEN}Prévisualisation (dry-run)…${OFF}"
+    rsync_base_opts
+    PREVIEW_OPTS=("${RS_OPTS[@]}" -n)
+    [[ "${DEBUG_PS:-0}" == "1" ]] && PREVIEW_OPTS+=(-vv)
+
+    print_cmd rsync "${PREVIEW_OPTS[@]}" -e "$SSH_CMD" \
+      "${RSYNC_PATH_OPT[@]}" "${CHOWN_OPT[@]}" "${FILTERS[@]}" \
+      -- "$WWW_DIR/" "$PROD_USER@$PROD_HOST:$PROD_WWW/"
+
+    rsync "${PREVIEW_OPTS[@]}" -e "$SSH_CMD" \
+      "${RSYNC_PATH_OPT[@]}" "${CHOWN_OPT[@]}" "${FILTERS[@]}" \
+      -- "$WWW_DIR/" "$PROD_USER@$PROD_HOST:$PROD_WWW/" || die "Dry-run rsync a échoué"
+  else
+    echo "${YELLOW}Prévisualisation SKIPPÉE (--no-preview).${OFF}"
+  fi
+
+  # Go live
   if confirm "Lancer la MEP ?"; then
     echo
-    # Run réel (comme collègue) : -givroc (plus de -n) + grep des modifs
-    rsync -givroc --delete --progress -e "$SSH_CMD" \
-          "${CHOWN_OPT[@]}" "${INCLUDE_OPT[@]}" "${EXCLUDE_OPT[@]}" \
-          "$WWW_DIR/" "$PROD_USER@$PROD_HOST:$PROD_WWW/" | grep -E '<|\*' || true
+    echo "${GREEN}Sync en cours…${OFF}"
+    rsync_base_opts
+    RUN_OPTS=()
+    for o in "${RS_OPTS[@]}"; do [[ "$o" != "-n" ]] && RUN_OPTS+=("$o"); done
+    [[ "${DEBUG_PS:-0}" == "1" ]] && RUN_OPTS+=(-vv)
 
-    echo
-    echo "${GREEN}Mise à jour de la base (Doctrine)…${OFF}"
-    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
-      "cd '$PROJ_PATH' && '$CONSOLE_BIN' doctrine:migrations:sync-metadata-storage"
-    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
-      "cd '$PROJ_PATH' && '$CONSOLE_BIN' doctrine:migrations:migrate --no-interaction"
+    print_cmd rsync "${RUN_OPTS[@]}" -e "$SSH_CMD" \
+      "${RSYNC_PATH_OPT[@]}" "${CHOWN_OPT[@]}" "${FILTERS[@]}" \
+      -- "$WWW_DIR/" "$PROD_USER@$PROD_HOST:$PROD_WWW/"
 
-    echo
-    echo "${GREEN}Dump des variables d'environnement…${OFF}"
-    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
-      "cd '$PROJ_PATH' && '$COMPOSER_BIN' dump-env prod || composer dump-env prod"
+    rsync "${RUN_OPTS[@]}" -e "$SSH_CMD" \
+      "${RSYNC_PATH_OPT[@]}" "${CHOWN_OPT[@]}" "${FILTERS[@]}" \
+      -- "$WWW_DIR/" "$PROD_USER@$PROD_HOST:$PROD_WWW/" || die "rsync a échoué"
 
-    echo
-    echo "${GREEN}Vidage du cache SF…${OFF}"
-    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
-      "cd '$PROD_WWW' && sudo chmod -R 777 var/cache/ || true"
-    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
-      "cd '$PROJ_PATH' && '$CONSOLE_BIN' cache:clear"
-
-    echo
-    echo "${GREEN}Fix permissions…${OFF}"
-    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
-      "cd '$PROD_WWW' && sudo chmod -R 777 var/{cache,log} || true"
-    ssh -t -p "$PROD_PORT" ${PROD_KEY:+-i "$PROD_KEY"} "$PROD_USER@$PROD_HOST" \
-      "cd '$PROD_WWW' && [[ -d public/media ]] && chmod 775 public/media || true"
-
-    echo
-    echo "${GREEN}MEP prod terminée.${OFF}"
+    echo "RSYNC_EXIT=$?"
+    dbg 'action_mep_prod: calling post_sync_prod'
+    post_sync_prod
+    echo "${GREEN}MEP Terminée.${OFF}"
   else
     echo "${CYAN}MEP annulée.${OFF}"
   fi
 }
-
 
 # ────────────────────────── Dispatcher
 case "$ACTION" in
