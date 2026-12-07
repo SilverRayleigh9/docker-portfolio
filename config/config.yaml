@@ -2,8 +2,7 @@ http:
   middlewares:
     auth-basic:
       basicAuth:
-        users:
-          - admin:***REMOVED***
+        usersFile: /etc/traefik/.htpasswd
   routers:
     traefik:
       rule: Host(`proxy-monitor.{{ env "DOMAIN" }}`)

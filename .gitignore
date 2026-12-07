@@ -5,3 +5,5 @@ www
 /tmp_deploy_repo
 config/ssl/acme.json
 .vite/
+# Basic auth Traefik (généré sur le serveur, jamais versionné)
+config/.htpasswd
